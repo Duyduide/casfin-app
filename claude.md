@@ -1,70 +1,97 @@
-> This project was generated from the [Obytes React Native Template](https://github.com/obytes/react-native-template-obytes), a production-ready React Native starter with modern tooling and best practices.
+# CLAUDE.md
 
-## What: Technology Stack
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-- **Expo SDK 54** with React Native 0.81.5 - Managed React Native development
-- **TypeScript** - Strict type safety throughout
-- **Expo Router 6** - File-based routing (like Next.js)
-- **TailwindCSS** via Uniwind/Nativewind - Utility-first styling for React Native
-- **Zustand** - Lightweight global state management
-- **React Query** - Server state and data fetching
-- **TanStack Form + Zod** - Type-safe form handling and validation
-- **MMKV** - Encrypted local storage
-- **Jest + React Testing Library** - Unit testing
+@AGENTS.md
 
-## What: Project Structure
+## Commands
+
+```bash
+npm start              # Start Expo dev server (scan QR with Expo Go)
+npm run android        # Start on Android emulator
+npm run ios            # Start on iOS simulator
+npm run web            # Start in browser
+npm run lint           # Run ESLint via expo lint
+```
+
+There are no automated tests configured yet.
+
+## Architecture
+
+### Tech Stack
+- **Expo 54** (React 19, React Native 0.81.5) — New Architecture + React Compiler both enabled
+- **expo-router v6** — file-based routing with typed routes (`experiments.typedRoutes: true`)
+- **Zustand v5** — client state management with `persist` middleware (AsyncStorage)
+- **@tanstack/react-query v5** — server state, data fetching
+- **axios** — HTTP client with auth interceptors
+- **@tanstack/react-form v1** — form state; Zod schemas passed directly to `validators.onChange` (no adapter wrapper needed)
+- **zod** — schema validation
+
+### Path Alias
+`@/*` maps to the project root. Use `@/src/...`, `@/app/...` etc. in all imports.
+
+### Routing Structure
+
+```
+app/
+  index.tsx              # Entry: redirects to /(auth)/login or /(app)/(tabs) based on token
+  _layout.tsx            # Root layout — wraps entire app in QueryClientProvider
+  (auth)/
+    _layout.tsx          # Stack with headerShown: false
+    login.tsx            # TanStack Form + Zod login form
+    register.tsx
+  (app)/
+    _layout.tsx          # Route guard: reads Zustand token, redirects to login if absent
+    (tabs)/
+      _layout.tsx        # Tab navigator
+      index.tsx
+```
+
+Route protection is done in `app/(app)/_layout.tsx` via `<Redirect>` — it reads `useAuthStore` and bounces unauthenticated users to `/(auth)/login`.
+
+### Source Layout (`src/`)
 
 ```
 src/
-├── app/              # Expo Router file-based routes (add new routes here)
-├── features/         # Feature modules - auth, feed, settings are EXAMPLES
-├── components/ui/    # Pre-built UI components (button, input, modal, etc.)
-├── lib/              # Pre-configured utilities (api, auth, i18n, storage)
-├── translations/     # i18n files (en.json, ar.json - add more languages)
-└── global.css        # TailwindCSS configuration
-
-Root Files:
-├── env.ts           # Environment config (CUSTOMIZE bundle IDs, API URLs)
-├── app.config.ts    # Expo configuration
-└── README.md        # Project-specific documentation
+  api/
+    client.ts            # Axios instance; attaches Bearer token via request interceptor; auto-logout on 401
+  stores/
+    auth.store.ts        # useAuthStore: { token, user, setAuth, logout } persisted to AsyncStorage
+    index.ts
+  schemas/
+    auth.schema.ts       # loginSchema, registerSchema (zod)
+    index.ts
+  hooks/
+    queries/             # useQuery wrappers (e.g. use-auth-queries.ts)
+    mutations/           # useMutation wrappers (e.g. use-auth-mutations.ts)
 ```
 
-## How: Development Workflow
+### Key Patterns
 
-**Essential Commands:**
-```bash
-pnpm start              # Start dev server
-pnpm ios/android        # Run on platform
-pnpm lint               # ESLint check
-pnpm type-check         # TypeScript validation
-pnpm test               # Run Jest tests
-pnpm check-all          # All quality checks
+**Axios ↔ Zustand circular dependency** — `client.ts` uses `require()` inside interceptor callbacks instead of top-level import to avoid circular references.
+
+**Zod + TanStack Form v1** — pass schema directly, no adapter:
+```tsx
+const form = useForm({
+  defaultValues: { email: '', password: '' },
+  validators: { onChange: loginSchema },   // loginSchema is a z.object(...)
+  onSubmit: ({ value }) => mutate(value),
+});
 ```
 
-**Environment-Specific:**
-```bash
-pnpm start:preview              # Preview environment
-pnpm ios:production             # Production iOS
-pnpm build:production:ios       # EAS production build
+**React Query query keys** — use factory pattern:
+```ts
+export const authKeys = {
+  all: ['auth'] as const,
+  profile: () => [...authKeys.all, 'profile'] as const,
+};
 ```
 
-## How: Key Patterns
+**QueryClient** is created with `useState` (not module-level) in the root layout to avoid sharing state across server renders.
 
-- **Create features**: New folder in `src/features/[your-feature]/` with screens, components, API hooks
-- **Add routes**: Create files in `src/app/` (file-based routing)
-- **Forms**: Use TanStack Form + Zod (see `src/features/auth/components/login-form.tsx`)
-- **Data fetching**: Use React Query (see `src/features/feed/api.ts`)
-- **Global state**: Use Zustand (see `src/features/auth/use-auth-store.tsx`)
-- **Styling**: NativeWind/Tailwind classes (see `src/components/ui/button.tsx`)
-- **Storage**: Use MMKV via `src/lib/storage.tsx` for sensitive data
-- **Imports**: Always use `@/` prefix, never relative imports
+### Environment Variables
 
-## How: Essential Rules
-
-- ✅ **DO** use absolute imports: `@/components/ui/button`
-- ✅ **DO** follow feature-based structure: `src/features/[name]/`
-- ✅ **DO** use TanStack Form for forms (not react-hook-form)
-- ✅ **DO** use MMKV storage for sensitive data (not AsyncStorage)
-- ✅ **DO** use EAS Build for production: `pnpm build:production:ios`
-- ✅ **DO** prefix env vars with `EXPO_PUBLIC_*` for app access
-- ❌ **DO NOT** modify `android/` or `ios/` directly (use Expo config plugins)
+Declare in `.env.local`. Only variables prefixed `EXPO_PUBLIC_` are exposed to the client bundle:
+```
+EXPO_PUBLIC_API_URL=http://localhost:3000
+```
