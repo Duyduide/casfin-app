@@ -17,7 +17,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Stack />
+      <Stack screenOptions={{ headerShown: false }} />
     </QueryClientProvider>
   );
 }

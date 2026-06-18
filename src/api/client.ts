@@ -1,24 +1,25 @@
 import axios from "axios";
+import type { InternalAxiosRequestConfig } from "axios";
+
+declare module "axios" {
+  interface InternalAxiosRequestConfig {
+    skipAuthRedirect?: boolean;
+  }
+}
 
 const apiClient = axios.create({
-  baseURL: process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000",
+  baseURL: `${process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3000"}/api`,
   timeout: 10_000,
   headers: { "Content-Type": "application/json" },
+  withCredentials: true,
 });
 
-// Gắn token vào mỗi request — import store lazily để tránh circular dependency
-apiClient.interceptors.request.use((config) => {
-  const { useAuthStore } = require("@/src/stores/auth.store");
-  const token = useAuthStore.getState().token;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
-});
-
-// Tự logout khi nhận 401
+// Tự logout khi nhận 401 — import store lazily để tránh circular dependency
+// Skip logout nếu caller đánh dấu skipAuthRedirect (dùng cho bank connection callback)
 apiClient.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
+    if (err.response?.status === 401 && !err.config?.skipAuthRedirect) {
       const { useAuthStore } = require("@/src/stores/auth.store");
       useAuthStore.getState().logout();
     }
