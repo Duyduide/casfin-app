@@ -7,6 +7,7 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  RefreshControl,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,8 +18,10 @@ import {
   useCashFlow,
   useStatsByCategory,
   CashFlowPeriod,
+  statisticsKeys,
 } from "@/src/hooks/queries/use-statistics-queries";
-import { useCategories } from "@/src/hooks/queries/use-category-queries";
+import { useCategories, categoryKeys } from "@/src/hooks/queries/use-category-queries";
+import { useQueryClient } from "@tanstack/react-query";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -338,6 +341,8 @@ export default function StatisticsScreen() {
   const now = new Date();
   const [month, setMonth] = useState(new Date(now.getFullYear(), now.getMonth(), 1));
   const [activeTab, setActiveTab] = useState<StatTab>("cashflow");
+  const [refreshing, setRefreshing] = useState(false);
+  const queryClient = useQueryClient();
 
   const { from, to } = useMemo(() => getMonthRange(month), [month]);
   const atCurrentMonth = isCurrentMonth(month);
@@ -346,6 +351,15 @@ export default function StatisticsScreen() {
   const handleNext = useCallback(() => {
     if (!atCurrentMonth) setMonth((m) => nextMonth(m));
   }, [atCurrentMonth]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: statisticsKeys.all }),
+      queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
+    ]);
+    setRefreshing(false);
+  }, [queryClient]);
 
   return (
     <SafeAreaView style={s.root} edges={["top"]}>
@@ -389,6 +403,9 @@ export default function StatisticsScreen() {
         style={s.scroll}
         contentContainerStyle={s.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
       >
         {activeTab === "cashflow" ? (
           <CashFlowTab from={from} to={to} />
