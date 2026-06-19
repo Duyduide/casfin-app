@@ -17,6 +17,11 @@ import { useBudgets, type Budget } from "@/src/hooks/queries/use-budget-queries"
 import { useDebts, type Debt, type DebtPayment } from "@/src/hooks/queries/use-debt-queries";
 import { useCategories, type Category } from "@/src/hooks/queries/use-category-queries";
 import {
+  useAvailableDebtSourceTransactions,
+  useAvailableDebtPaymentTransactions,
+  type Transaction,
+} from "@/src/hooks/queries/use-transaction-queries";
+import {
   useCreateBudget,
   useUpdateBudget,
   useDeleteBudget,
@@ -461,22 +466,38 @@ function EditBudgetModal({
 function AddDebtModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const [contactName, setContactName] = useState("");
   const [debtType, setDebtType] = useState<"lend" | "borrow">("lend");
-  const [amount, setAmount] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const create = useCreateDebt();
+  const { data: availableTxs = [], isLoading: txLoading } = useAvailableDebtSourceTransactions(debtType);
 
   function reset() {
-    setContactName(""); setDebtType("lend"); setAmount(""); setNote("");
+    setContactName(""); setDebtType("lend"); setSelectedIds([]); setNote("");
   }
 
+  function handleTypeChange(t: "lend" | "borrow") {
+    setDebtType(t);
+    setSelectedIds([]); // clear selection khi đổi loại
+  }
+
+  function toggleTransaction(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  const totalAmount = selectedIds.reduce((sum, id) => {
+    const tx = availableTxs.find((t) => t.id === id);
+    return sum + (tx ? parseFloat(tx.amount) : 0);
+  }, 0);
+
   async function handleSubmit() {
-    const parsed = parseAmount(amount);
-    if (!contactName.trim() || parsed <= 0) return;
+    if (!contactName.trim() || selectedIds.length === 0) return;
     try {
       await create.mutateAsync({
         contactName: contactName.trim(),
         type: debtType,
-        amount: parsed,
+        transactionIds: selectedIds,
         note: note.trim() || undefined,
       });
       reset(); onClose();
@@ -485,82 +506,123 @@ function AddDebtModal({ visible, onClose }: { visible: boolean; onClose: () => v
     }
   }
 
-  const isValid = contactName.trim().length > 0 && parseAmount(amount) > 0;
+  const isValid = contactName.trim().length > 0 && selectedIds.length > 0;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={m.overlay} onPress={onClose} />
-      <View style={m.sheet}>
+      <View style={[m.sheet, { maxHeight: "88%" }]}>
         <SheetHandle />
         <Text style={m.sheetTitle}>Thêm khoản nợ</Text>
 
-        {/* Type */}
-        <View style={m.optionRow}>
-          {(["lend", "borrow"] as const).map((t) => {
-            const label = t === "lend" ? "Cho vay" : "Đi vay";
-            const color = t === "lend" ? colors.income : colors.expense;
-            const active = debtType === t;
-            return (
-              <Pressable
-                key={t}
-                style={[m.optionBtn, active && { backgroundColor: color, borderColor: color }]}
-                onPress={() => setDebtType(t)}
-              >
-                <Text style={[m.optionText, active && { color: colors.textInverse }]}>{label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {/* Type */}
+          <View style={m.optionRow}>
+            {(["lend", "borrow"] as const).map((t) => {
+              const label = t === "lend" ? "Cho vay" : "Đi vay";
+              const color = t === "lend" ? colors.income : colors.expense;
+              const active = debtType === t;
+              return (
+                <Pressable
+                  key={t}
+                  style={[m.optionBtn, active && { backgroundColor: color, borderColor: color }]}
+                  onPress={() => handleTypeChange(t)}
+                >
+                  <Text style={[m.optionText, active && { color: colors.textInverse }]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
-        {/* Contact */}
-        <View style={m.sectionLabel}><Text style={m.label}>Tên người vay / cho vay</Text></View>
-        <TextInput
-          style={m.textInput}
-          value={contactName}
-          onChangeText={setContactName}
-          placeholder="Nguyễn Văn A"
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="next"
-          maxLength={100}
-        />
-
-        {/* Amount */}
-        <View style={m.sectionLabel}><Text style={m.label}>Số tiền</Text></View>
-        <View style={m.amountRow}>
+          {/* Contact */}
+          <View style={m.sectionLabel}><Text style={m.label}>Tên người vay / cho vay</Text></View>
           <TextInput
-            style={m.amountInput}
-            value={amount}
-            onChangeText={(t) => setAmount(formatAmountInput(t))}
-            keyboardType="numeric"
-            placeholder="0"
+            style={m.textInput}
+            value={contactName}
+            onChangeText={setContactName}
+            placeholder="Nguyễn Văn A"
             placeholderTextColor={colors.textMuted}
-            returnKeyType="done"
+            returnKeyType="next"
+            maxLength={100}
           />
-          <Text style={m.amountUnit}>₫</Text>
-        </View>
 
-        {/* Note */}
-        <View style={m.sectionLabel}><Text style={m.label}>Ghi chú (tùy chọn)</Text></View>
-        <TextInput
-          style={m.textInput}
-          value={note}
-          onChangeText={setNote}
-          placeholder="Thêm ghi chú..."
-          placeholderTextColor={colors.textMuted}
-          maxLength={200}
-        />
+          {/* Transaction picker */}
+          <View style={m.sectionLabel}>
+            <Text style={m.label}>
+              Chọn giao dịch {debtType === "lend" ? '"Cho vay"' : '"Đi vay"'}
+            </Text>
+          </View>
 
-        <Pressable
-          style={[m.submitBtn, (!isValid || create.isPending) && m.submitDisabled]}
-          onPress={handleSubmit}
-          disabled={!isValid || create.isPending}
-        >
-          {create.isPending ? (
-            <ActivityIndicator color={colors.textInverse} />
+          {txLoading ? (
+            <ActivityIndicator style={{ marginVertical: 16 }} color={colors.primary} />
+          ) : availableTxs.length === 0 ? (
+            <View style={m.txPickerEmpty}>
+              <Text style={m.txPickerEmptyText}>
+                Chưa có giao dịch {debtType === "lend" ? '"Cho vay"' : '"Đi vay"'} nào chưa được gắn vào khoản nợ.
+                {"\n"}Hãy tạo giao dịch với danh mục phù hợp trước.
+              </Text>
+            </View>
           ) : (
-            <Text style={m.submitText}>Thêm khoản nợ</Text>
+            availableTxs.map((tx: Transaction) => {
+              const selected = selectedIds.includes(tx.id);
+              return (
+                <Pressable
+                  key={tx.id}
+                  style={[m.txPickerRow, selected && m.txPickerRowSelected]}
+                  onPress={() => toggleTransaction(tx.id)}
+                >
+                  <Ionicons
+                    name={selected ? "checkmark-circle" : "ellipse-outline"}
+                    size={22}
+                    color={selected ? colors.primary : colors.textMuted}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={m.txPickerNote} numberOfLines={1}>
+                      {tx.note ?? new Date(tx.date).toLocaleDateString("vi-VN")}
+                    </Text>
+                    <Text style={m.txPickerCat}>
+                      {tx.category?.icon} {tx.category?.name} ·{" "}
+                      {new Date(tx.date).toLocaleDateString("vi-VN")}
+                    </Text>
+                  </View>
+                  <Text style={[m.txPickerAmount, { color: colors.expense }]}>
+                    {formatVND(parseFloat(tx.amount))}
+                  </Text>
+                </Pressable>
+              );
+            })
           )}
-        </Pressable>
+
+          {selectedIds.length > 0 && (
+            <View style={m.txTotalRow}>
+              <Text style={m.txTotalLabel}>Tổng số tiền:</Text>
+              <Text style={m.txTotalAmount}>{formatVND(totalAmount)}</Text>
+            </View>
+          )}
+
+          {/* Note */}
+          <View style={m.sectionLabel}><Text style={m.label}>Ghi chú (tùy chọn)</Text></View>
+          <TextInput
+            style={m.textInput}
+            value={note}
+            onChangeText={setNote}
+            placeholder="Thêm ghi chú..."
+            placeholderTextColor={colors.textMuted}
+            maxLength={200}
+          />
+
+          <Pressable
+            style={[m.submitBtn, (!isValid || create.isPending) && m.submitDisabled]}
+            onPress={handleSubmit}
+            disabled={!isValid || create.isPending}
+          >
+            {create.isPending ? (
+              <ActivityIndicator color={colors.textInverse} />
+            ) : (
+              <Text style={m.submitText}>Thêm khoản nợ</Text>
+            )}
+          </Pressable>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -575,11 +637,12 @@ function DebtDetailModal({
   debt: Debt | null;
   onClose: () => void;
 }) {
-  const [payAmount, setPayAmount] = useState("");
+  const [selectedPayTxId, setSelectedPayTxId] = useState<string | null>(null);
   const [payNote, setPayNote] = useState("");
   const [showPayForm, setShowPayForm] = useState(false);
   const addPayment = useAddPayment();
   const deleteDebt = useDeleteDebt();
+  const { data: availablePayTxs = [] } = useAvailableDebtPaymentTransactions(debt?.type ?? "lend");
 
   if (!debt) return null;
 
@@ -588,11 +651,14 @@ function DebtDetailModal({
   const isPaid = remaining <= 0;
 
   async function handlePayment() {
-    const parsed = parseAmount(payAmount);
-    if (parsed <= 0) return;
+    if (!selectedPayTxId) return;
     try {
-      await addPayment.mutateAsync({ id: debt.id, amount: parsed, note: payNote.trim() || undefined });
-      setPayAmount(""); setPayNote(""); setShowPayForm(false);
+      await addPayment.mutateAsync({
+        id: debt.id,
+        transactionId: selectedPayTxId,
+        note: payNote.trim() || undefined,
+      });
+      setSelectedPayTxId(null); setPayNote(""); setShowPayForm(false);
     } catch (e: unknown) {
       Alert.alert("Lỗi", e instanceof Error ? e.message : "Có lỗi xảy ra");
     }
@@ -616,10 +682,12 @@ function DebtDetailModal({
     ]);
   }
 
+  const selectedPayTx = availablePayTxs.find((t) => t.id === selectedPayTxId);
+
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={m.overlay} onPress={onClose} />
-      <View style={[m.sheet, { maxHeight: "80%" }]}>
+      <View style={[m.sheet, { maxHeight: "88%" }]}>
         <SheetHandle />
 
         {/* Header */}
@@ -643,17 +711,41 @@ function DebtDetailModal({
           </Text>
         </View>
 
-        {/* Payment history */}
-        <ScrollView style={m.payHistoryScroll} showsVerticalScrollIndicator={false}>
+        <ScrollView style={m.payHistoryScroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {/* Source transactions */}
+          {debt.transactions.length > 0 && (
+            <>
+              <Text style={m.payHistoryTitle}>
+                {isLend ? "Giao dịch cho vay" : "Giao dịch đi vay"}
+              </Text>
+              {debt.transactions.map((tx: Transaction) => (
+                <View key={tx.id} style={m.payHistoryRow}>
+                  <Text style={{ fontSize: 16 }}>{tx.category?.icon ?? "💸"}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={m.payHistoryAmount}>{formatVND(parseFloat(tx.amount))}</Text>
+                    {tx.note && <Text style={m.payHistoryNote}>{tx.note}</Text>}
+                  </View>
+                  <Text style={m.payHistoryDate}>
+                    {new Date(tx.date).toLocaleDateString("vi-VN")}
+                  </Text>
+                </View>
+              ))}
+            </>
+          )}
+
+          {/* Payment history */}
           {debt.payments.length > 0 && (
             <>
-              <Text style={m.payHistoryTitle}>Lịch sử thanh toán</Text>
+              <Text style={[m.payHistoryTitle, { marginTop: spacing.md }]}>Lịch sử thanh toán</Text>
               {debt.payments.map((p: DebtPayment) => (
                 <View key={p.id} style={m.payHistoryRow}>
                   <Ionicons name="checkmark-circle" size={16} color={colors.income} />
                   <View style={{ flex: 1 }}>
                     <Text style={m.payHistoryAmount}>{formatVND(p.amount)}</Text>
                     {p.note && <Text style={m.payHistoryNote}>{p.note}</Text>}
+                    {p.transaction?.note && !p.note && (
+                      <Text style={m.payHistoryNote}>{p.transaction.note}</Text>
+                    )}
                   </View>
                   <Text style={m.payHistoryDate}>
                     {new Date(p.createdAt).toLocaleDateString("vi-VN")}
@@ -667,39 +759,75 @@ function DebtDetailModal({
           {!isPaid && (
             showPayForm ? (
               <View style={m.payForm}>
-                <Text style={m.payFormTitle}>Ghi nhận thanh toán</Text>
-                <View style={m.amountRow}>
-                  <TextInput
-                    style={m.amountInput}
-                    value={payAmount}
-                    onChangeText={(t) => setPayAmount(formatAmountInput(t))}
-                    keyboardType="numeric"
-                    placeholder="Số tiền"
-                    placeholderTextColor={colors.textMuted}
-                    returnKeyType="done"
-                    autoFocus
-                  />
-                  <Text style={m.amountUnit}>₫</Text>
-                </View>
+                <Text style={m.payFormTitle}>
+                  Chọn giao dịch {isLend ? '"Thu nợ"' : '"Trả nợ"'}
+                </Text>
+
+                {availablePayTxs.length === 0 ? (
+                  <View style={m.txPickerEmpty}>
+                    <Text style={m.txPickerEmptyText}>
+                      Chưa có giao dịch {isLend ? '"Thu nợ"' : '"Trả nợ"'} nào chưa được ghi nhận.
+                      {"\n"}Hãy tạo giao dịch với danh mục phù hợp trước.
+                    </Text>
+                  </View>
+                ) : (
+                  availablePayTxs.map((tx: Transaction) => {
+                    const selected = selectedPayTxId === tx.id;
+                    return (
+                      <Pressable
+                        key={tx.id}
+                        style={[m.txPickerRow, selected && m.txPickerRowSelected]}
+                        onPress={() => setSelectedPayTxId(selected ? null : tx.id)}
+                      >
+                        <Ionicons
+                          name={selected ? "radio-button-on" : "radio-button-off"}
+                          size={22}
+                          color={selected ? colors.primary : colors.textMuted}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={m.txPickerNote} numberOfLines={1}>
+                            {tx.note ?? new Date(tx.date).toLocaleDateString("vi-VN")}
+                          </Text>
+                          <Text style={m.txPickerCat}>
+                            {tx.category?.icon} {tx.category?.name} ·{" "}
+                            {new Date(tx.date).toLocaleDateString("vi-VN")}
+                          </Text>
+                        </View>
+                        <Text style={[m.txPickerAmount, { color: colors.income }]}>
+                          {formatVND(parseFloat(tx.amount))}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
+                )}
+
+                {selectedPayTx && (
+                  <View style={m.txTotalRow}>
+                    <Text style={m.txTotalLabel}>Số tiền ghi nhận:</Text>
+                    <Text style={m.txTotalAmount}>{formatVND(parseFloat(selectedPayTx.amount))}</Text>
+                  </View>
+                )}
+
                 <TextInput
                   style={[m.textInput, { marginTop: spacing.sm }]}
                   value={payNote}
                   onChangeText={setPayNote}
-                  placeholder="Ghi chú (tùy chọn)"
+                  placeholder="Ghi chú thanh toán (tùy chọn)"
                   placeholderTextColor={colors.textMuted}
                   maxLength={200}
                 />
+
                 <View style={m.payFormActions}>
                   <Pressable
                     style={m.cancelBtn}
-                    onPress={() => { setShowPayForm(false); setPayAmount(""); setPayNote(""); }}
+                    onPress={() => { setShowPayForm(false); setSelectedPayTxId(null); setPayNote(""); }}
                   >
                     <Text style={m.cancelBtnText}>Hủy</Text>
                   </Pressable>
                   <Pressable
-                    style={[m.submitBtn, { flex: 1 }, (parseAmount(payAmount) <= 0 || addPayment.isPending) && m.submitDisabled]}
+                    style={[m.submitBtn, { flex: 1 }, (!selectedPayTxId || addPayment.isPending) && m.submitDisabled]}
                     onPress={handlePayment}
-                    disabled={parseAmount(payAmount) <= 0 || addPayment.isPending}
+                    disabled={!selectedPayTxId || addPayment.isPending}
                   >
                     {addPayment.isPending ? (
                       <ActivityIndicator color={colors.textInverse} />
@@ -1249,4 +1377,51 @@ const m = StyleSheet.create({
   },
   submitDisabled: { opacity: 0.45 },
   submitText: { fontSize: fontSize.base, fontWeight: fontWeight.semibold, color: colors.textInverse },
+
+  // Transaction picker (debt source / payment)
+  txPickerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    marginBottom: spacing.xs,
+    backgroundColor: colors.surfaceAlt,
+  },
+  txPickerRowSelected: {
+    borderColor: colors.primary,
+    backgroundColor: "#EEF1FB",
+  },
+  txPickerNote: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary },
+  txPickerCat: { fontSize: fontSize.xs, color: colors.textMuted, marginTop: 2 },
+  txPickerAmount: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
+  txPickerEmpty: {
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    marginBottom: spacing.sm,
+  },
+  txPickerEmptyText: {
+    fontSize: fontSize.sm,
+    color: colors.textMuted,
+    textAlign: "center",
+    lineHeight: 20,
+  },
+  txTotalRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  txTotalLabel: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textSecondary },
+  txTotalAmount: { fontSize: fontSize.base, fontWeight: fontWeight.bold, color: colors.textPrimary },
 });

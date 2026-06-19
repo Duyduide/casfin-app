@@ -5,7 +5,8 @@ export interface TransactionCategory {
   id: string;
   name: string;
   icon: string;
-  type: string;
+  type: "income" | "expense";
+  isDebtRelated: boolean;
 }
 
 export interface Transaction {
@@ -20,6 +21,7 @@ export interface Transaction {
   imageUrl: string | null;
   date: string;
   status: "confirmed" | "pending_bank_confirm";
+  debtId: string | null;
 }
 
 export interface TransactionListResponse {
@@ -35,6 +37,8 @@ export interface TransactionFilters {
   to?: string;
   page?: number;
   limit?: number;
+  availableAsDebtSource?: "lend" | "borrow";
+  availableAsDebtPayment?: "lend" | "borrow";
 }
 
 export const transactionKeys = {
@@ -43,6 +47,10 @@ export const transactionKeys = {
     [...transactionKeys.all, "list", filters] as const,
   infinite: (filters: Omit<TransactionFilters, "page">) =>
     [...transactionKeys.all, "infinite", filters] as const,
+  availableDebtSource: (debtType: "lend" | "borrow") =>
+    [...transactionKeys.all, "available-debt-source", debtType] as const,
+  availableDebtPayment: (debtType: "lend" | "borrow") =>
+    [...transactionKeys.all, "available-debt-payment", debtType] as const,
 };
 
 export function useTransactions(filters: TransactionFilters = {}) {
@@ -52,6 +60,32 @@ export function useTransactions(filters: TransactionFilters = {}) {
       apiClient
         .get<TransactionListResponse>("/transactions", { params: filters })
         .then((r) => r.data),
+  });
+}
+
+// Lấy giao dịch Cho vay/Đi vay chưa được gắn vào khoản nợ nào
+export function useAvailableDebtSourceTransactions(debtType: "lend" | "borrow") {
+  return useQuery({
+    queryKey: transactionKeys.availableDebtSource(debtType),
+    queryFn: () =>
+      apiClient
+        .get<TransactionListResponse>("/transactions", {
+          params: { availableAsDebtSource: debtType, limit: 100 },
+        })
+        .then((r) => r.data.data),
+  });
+}
+
+// Lấy giao dịch Thu nợ/Trả nợ chưa được ghi nhận làm thanh toán
+export function useAvailableDebtPaymentTransactions(debtType: "lend" | "borrow") {
+  return useQuery({
+    queryKey: transactionKeys.availableDebtPayment(debtType),
+    queryFn: () =>
+      apiClient
+        .get<TransactionListResponse>("/transactions", {
+          params: { availableAsDebtPayment: debtType, limit: 100 },
+        })
+        .then((r) => r.data.data),
   });
 }
 

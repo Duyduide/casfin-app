@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import apiClient from "@/src/api/client";
+import { Transaction } from "@/src/hooks/queries/use-transaction-queries";
 
 export interface DebtPayment {
   id: string;
   amount: string;
   note: string | null;
+  transactionId: string | null;
+  transaction: Transaction | null;
   createdAt: string;
 }
 
@@ -16,6 +19,7 @@ export interface Debt {
   remainingAmount: string;
   note: string | null;
   dueDate: string | null;
+  transactions: Transaction[];
   payments: DebtPayment[];
 }
 
