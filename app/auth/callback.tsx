@@ -55,9 +55,25 @@ export default function AuthCallbackScreen() {
     console.log("[AuthCallback] Exchanging handoff token ...");
     apiClient
       .post<AuthUser>(`/auth/handoff?token=${encodeURIComponent(handoffToken)}`)
-      .then(({ data, status }) => {
+      .then(async ({ data, status }) => {
         console.log("[AuthCallback] /auth/handoff SUCCESS status:", status);
         console.log("[AuthCallback] /auth/handoff user data:", JSON.stringify(data));
+
+        // Verify cookie đã được persist vào cookie jar trước khi navigate.
+        // Trên Android, Set-Cookie từ response đôi khi chưa sẵn sàng ngay lập tức.
+        // Thử lại tối đa 3 lần với 300ms gap; nếu vẫn fail thì navigate bình thường
+        // (interceptor sẽ bắt 401 từ screen sau).
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            await new Promise<void>((res) => setTimeout(res, 300 * attempt));
+            await apiClient.get("/auth/heartbeat", { skipAuthRedirect: true });
+            console.log(`[AuthCallback] Cookie verified on attempt ${attempt}`);
+            break;
+          } catch {
+            console.warn(`[AuthCallback] Cookie verify attempt ${attempt} failed`);
+          }
+        }
+
         setUser(data);
       })
       .catch((err) => {

@@ -1,5 +1,11 @@
 {
   "enabledPlugins": {
     "expo@claude-plugins-official": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(python .claude/skills/ui-ux-pro-max/scripts/search.py \"finance dashboard mobile wallet balance\" --domain ux -n 4)",
+      "Bash(python .claude/skills/ui-ux-pro-max/scripts/search.py \"loading skeleton card list\" --domain ux -n 3)"
+    ]
   }
 }

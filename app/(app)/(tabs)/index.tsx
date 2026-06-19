@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useAuthStore } from "@/src/stores";
 import { useLogout } from "@/src/hooks/mutations/use-auth-mutations";
 import { useSyncBankConnection } from "@/src/hooks/mutations/use-bank-connection-mutations";
@@ -114,9 +114,17 @@ function AccountCardSkeleton() {
   );
 }
 
-function TransactionItem({ tx }: { tx: Transaction }) {
+function TransactionItem({ tx, account }: { tx: Transaction; account?: Account }) {
   return (
-    <Pressable style={({ pressed }) => [s.txItem, pressed && s.pressed]}>
+    <Pressable
+      style={({ pressed }) => [s.txItem, pressed && s.pressed]}
+      onPress={() =>
+        router.push({
+          pathname: "/(app)/edit-transaction",
+          params: { tx: JSON.stringify(tx) },
+        })
+      }
+    >
       <View style={[s.txIconBox, { backgroundColor: txIconBg(tx.type) }]}>
         <Text style={s.txEmoji}>{tx.category?.icon ?? "💸"}</Text>
       </View>
@@ -124,6 +132,16 @@ function TransactionItem({ tx }: { tx: Transaction }) {
         <Text style={s.txCategory}>{tx.category?.name ?? "Khác"}</Text>
         {tx.note ? (
           <Text style={s.txNote} numberOfLines={1}>{tx.note}</Text>
+        ) : null}
+        {account ? (
+          <View style={s.txAccountTag}>
+            <Ionicons
+              name={getAccountStyle(account.type).icon}
+              size={10}
+              color={colors.textMuted}
+            />
+            <Text style={s.txAccountName} numberOfLines={1}>{account.name}</Text>
+          </View>
         ) : null}
       </View>
       <View style={s.txRight}>
@@ -212,6 +230,11 @@ export default function HomeScreen() {
     refetchTx();
     refetchStats();
   }
+
+  const accountMap = useMemo(
+    () => Object.fromEntries((accounts ?? []).map((a) => [a.id, a])),
+    [accounts]
+  );
 
   const totalBalance = accounts?.reduce(
     (sum, a) => sum + parseFloat(a.balance),
@@ -405,7 +428,7 @@ export default function HomeScreen() {
             ) : recentTx.length > 0 ? (
               recentTx.map((tx, i) => (
                 <View key={tx.id}>
-                  <TransactionItem tx={tx} />
+                  <TransactionItem tx={tx} account={accountMap[tx.accountId]} />
                   {i < recentTx.length - 1 && <View style={s.txDivider} />}
                 </View>
               ))
@@ -524,6 +547,8 @@ const s = StyleSheet.create({
   txInfo: { flex: 1, gap: 2 },
   txCategory: { fontSize: fontSize.base, fontWeight: fontWeight.medium, color: colors.textPrimary },
   txNote: { fontSize: fontSize.xs, color: colors.textSecondary },
+  txAccountTag: { flexDirection: "row", alignItems: "center", gap: 3, marginTop: 2 },
+  txAccountName: { fontSize: fontSize.xs, color: colors.textMuted, flex: 1 },
   txRight: { alignItems: "flex-end", gap: 2 },
   txAmount: { fontSize: fontSize.base, fontWeight: fontWeight.semibold },
   txDate: { fontSize: fontSize.xs, color: colors.textMuted },

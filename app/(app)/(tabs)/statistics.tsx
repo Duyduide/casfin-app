@@ -201,23 +201,46 @@ function CategoryTab({ from, to }: { from: string; to: string }) {
 
   const enriched = useMemo((): EnrichedCat[] => {
     if (!stats || !cats) return [];
-    const total = stats.reduce((sum, c) => sum + parseFloat(c._sum.amount), 0);
-    return stats
+
+    let uncategorizedAmount = 0;
+    const matched = stats
       .map((stat, i) => {
+        if (!stat.categoryId) {
+          uncategorizedAmount += parseFloat(stat._sum.amount);
+          return null;
+        }
         const cat = cats.find((c) => c.id === stat.categoryId);
-        if (!cat) return null;
-        const amount = parseFloat(stat._sum.amount);
+        if (!cat) {
+          // category đã bị xóa — gom vào nhóm chưa phân loại
+          uncategorizedAmount += parseFloat(stat._sum.amount);
+          return null;
+        }
         return {
           categoryId: stat.categoryId,
           name: cat.name,
           icon: cat.icon,
-          amount,
-          pct: total > 0 ? amount / total : 0,
+          amount: parseFloat(stat._sum.amount),
           color: CAT_PALETTE[i % CAT_PALETTE.length],
         };
       })
-      .filter((e): e is EnrichedCat => e !== null)
+      .filter((e): e is Omit<EnrichedCat, "pct"> => e !== null)
       .sort((a, b) => b.amount - a.amount);
+
+    if (uncategorizedAmount > 0) {
+      matched.push({
+        categoryId: "__uncategorized__",
+        name: "Chưa phân loại",
+        icon: "❓",
+        amount: uncategorizedAmount,
+        color: "#9CA3AF",
+      });
+    }
+
+    const total = matched.reduce((sum, c) => sum + c.amount, 0);
+    return matched.map((cat) => ({
+      ...cat,
+      pct: total > 0 ? cat.amount / total : 0,
+    }));
   }, [stats, cats]);
 
   const total = useMemo(() => enriched.reduce((s, c) => s + c.amount, 0), [enriched]);

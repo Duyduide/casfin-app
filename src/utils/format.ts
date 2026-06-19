@@ -32,6 +32,6 @@ export function getMonthRange(date: Date): { from: string; to: string } {
   const lastDay = new Date(year, month + 1, 0).getDate();
   return {
     from: `${year}-${pad(month + 1)}-01`,
-    to: `${year}-${pad(month + 1)}-${pad(lastDay)}`,
+    to: `${year}-${pad(month + 1)}-${pad(lastDay)}T23:59:59`,
   };
 }

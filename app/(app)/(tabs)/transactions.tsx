@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -11,10 +12,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import {
   useInfiniteTransactions,
   type Transaction,
 } from "@/src/hooks/queries/use-transaction-queries";
+import { useClassifyUncategorized } from "@/src/hooks/mutations/use-transaction-mutations";
+import { useCategories } from "@/src/hooks/queries/use-category-queries";
+import { useAccounts, type Account } from "@/src/hooks/queries/use-account-queries";
 import { colors, fontSize, fontWeight, radius, shadow, spacing } from "@/src/theme";
 import { formatVND, getMonthRange, formatMonthYear } from "@/src/utils/format";
 
@@ -102,9 +107,17 @@ function Skeleton({ w, h, br = radius.sm }: { w?: number; h: number; br?: number
   );
 }
 
-const TransactionRow = React.memo(function TransactionRow({ tx }: { tx: Transaction }) {
+const TransactionRow = React.memo(function TransactionRow({
+  tx,
+  account,
+  onPress,
+}: {
+  tx: Transaction;
+  account?: Account;
+  onPress?: () => void;
+}) {
   return (
-    <Pressable style={({ pressed }) => [s.txItem, pressed && s.pressed]}>
+    <Pressable style={({ pressed }) => [s.txItem, pressed && s.pressed]} onPress={onPress}>
       <View style={[s.txIconBox, { backgroundColor: txIconBg(tx.type) }]}>
         <Text style={s.txEmoji}>{tx.category?.icon ?? "💸"}</Text>
       </View>
@@ -116,6 +129,18 @@ const TransactionRow = React.memo(function TransactionRow({ tx }: { tx: Transact
           <Text style={s.txNote} numberOfLines={1}>
             {tx.note}
           </Text>
+        ) : null}
+        {account ? (
+          <View style={s.txAccountTag}>
+            <Ionicons
+              name={ACCOUNT_STYLES[account.type]?.icon ?? "wallet-outline"}
+              size={10}
+              color={colors.textMuted}
+            />
+            <Text style={s.txAccountName} numberOfLines={1}>
+              {account.name}
+            </Text>
+          </View>
         ) : null}
       </View>
       <View style={s.txRight}>
@@ -131,14 +156,26 @@ const TransactionRow = React.memo(function TransactionRow({ tx }: { tx: Transact
   );
 });
 
-const DateGroupCard = React.memo(function DateGroupCard({ group }: { group: DateGroup }) {
+const DateGroupCard = React.memo(function DateGroupCard({
+  group,
+  accountMap,
+  onPressTx,
+}: {
+  group: DateGroup;
+  accountMap: Record<string, Account>;
+  onPressTx: (tx: Transaction) => void;
+}) {
   return (
     <View style={s.groupContainer}>
       <Text style={s.dateLabel}>{group.label}</Text>
       <View style={s.txCard}>
         {group.transactions.map((tx, i) => (
           <React.Fragment key={tx.id}>
-            <TransactionRow tx={tx} />
+            <TransactionRow
+              tx={tx}
+              account={accountMap[tx.accountId]}
+              onPress={() => onPressTx(tx)}
+            />
             {i < group.transactions.length - 1 && <View style={s.txDivider} />}
           </React.Fragment>
         ))}
@@ -178,12 +215,50 @@ const CHIPS: { key: TypeFilter; label: string }[] = [
   { key: "expense", label: "Chi tiêu" },
 ];
 
+const ACCOUNT_STYLES: Record<string, { icon: keyof typeof Ionicons.glyphMap }> = {
+  cash:        { icon: "cash-outline" },
+  bank:        { icon: "card-outline" },
+  credit_card: { icon: "card" },
+  e_wallet:    { icon: "phone-portrait-outline" },
+};
+
 export default function TransactionsScreen() {
   const [selectedMonth, setSelectedMonth] = useState(() => new Date());
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>();
+  const [selectedAccountId, setSelectedAccountId] = useState<string | undefined>();
 
   const { from, to } = useMemo(() => getMonthRange(selectedMonth), [selectedMonth]);
   const apiType = typeFilter === "all" ? undefined : typeFilter;
+
+  const classify = useClassifyUncategorized();
+
+  const handleClassify = useCallback(async () => {
+    try {
+      const result = await classify.mutateAsync();
+      Alert.alert(
+        "Phân loại hoàn tất",
+        result.processed === 0
+          ? "Không có giao dịch nào cần phân loại."
+          : `Đã phân loại ${result.classified}/${result.processed} giao dịch.`,
+      );
+    } catch {
+      Alert.alert("Lỗi", "Không thể phân loại giao dịch. Vui lòng thử lại.");
+    }
+  }, [classify]);
+
+  const { data: accounts = [] } = useAccounts();
+  const accountMap = useMemo(
+    () => Object.fromEntries(accounts.map((a) => [a.id, a])) as Record<string, Account>,
+    [accounts]
+  );
+  const { data: categoriesData } = useCategories();
+
+  const filteredCategories = useMemo(() => {
+    if (!categoriesData) return [];
+    if (typeFilter === "all") return categoriesData;
+    return categoriesData.filter((c) => c.type === typeFilter);
+  }, [categoriesData, typeFilter]);
 
   const {
     data,
@@ -193,7 +268,7 @@ export default function TransactionsScreen() {
     fetchNextPage,
     refetch,
     isRefetching,
-  } = useInfiniteTransactions({ type: apiType, from, to, limit: 20 });
+  } = useInfiniteTransactions({ type: apiType, accountId: selectedAccountId, categoryId: selectedCategoryId, from, to, limit: 20 });
 
   const groups = useMemo(() => {
     const allTx = data?.pages.flatMap((p) => p.data) ?? [];
@@ -204,9 +279,18 @@ export default function TransactionsScreen() {
     if (hasNextPage && !isFetchingNextPage) fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
+  const handlePressTx = useCallback((tx: Transaction) => {
+    router.push({
+      pathname: "/(app)/edit-transaction",
+      params: { tx: JSON.stringify(tx) },
+    });
+  }, []);
+
   const renderItem = useCallback(
-    ({ item }: { item: DateGroup }) => <DateGroupCard group={item} />,
-    []
+    ({ item }: { item: DateGroup }) => (
+      <DateGroupCard group={item} accountMap={accountMap} onPressTx={handlePressTx} />
+    ),
+    [accountMap, handlePressTx]
   );
 
   const keyExtractor = useCallback((item: DateGroup) => item.dateKey, []);
@@ -225,20 +309,88 @@ export default function TransactionsScreen() {
           <Ionicons name="chevron-back" size={22} color={colors.primary} />
         </Pressable>
         <Text style={s.monthLabel}>{formatMonthYear(selectedMonth)}</Text>
-        <Pressable
-          style={({ pressed }) => [s.monthBtn, pressed && s.pressed]}
-          onPress={() => canGoNext && setSelectedMonth((m) => nextMonth(m))}
-          hitSlop={8}
-        >
-          <Ionicons
-            name="chevron-forward"
-            size={22}
-            color={canGoNext ? colors.primary : colors.textMuted}
-          />
-        </Pressable>
+        <View style={s.monthNavRight}>
+          <Pressable
+            style={({ pressed }) => [s.monthBtn, pressed && s.pressed]}
+            onPress={() => canGoNext && setSelectedMonth((m) => nextMonth(m))}
+            hitSlop={8}
+          >
+            <Ionicons
+              name="chevron-forward"
+              size={22}
+              color={canGoNext ? colors.primary : colors.textMuted}
+            />
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [s.classifyBtn, classify.isPending && s.classifyBtnDisabled, pressed && s.pressed]}
+            onPress={handleClassify}
+            disabled={classify.isPending}
+            hitSlop={4}
+          >
+            {classify.isPending ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <>
+                <Ionicons name="sparkles-outline" size={13} color={colors.primary} />
+                <Text style={s.classifyBtnText}>Phân loại</Text>
+              </>
+            )}
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [s.monthBtn, pressed && s.pressed]}
+            onPress={() => router.push("/(app)/categories")}
+            hitSlop={8}
+          >
+            <Ionicons name="settings-outline" size={20} color={colors.textSecondary} />
+          </Pressable>
+        </View>
       </View>
 
-      {/* ── Filter Chips ── */}
+      {/* ── Filter Rows ── */}
+      <View style={s.filterSection}>
+
+      {/* Account Chips */}
+      {accounts.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={s.categoryRow}
+          contentContainerStyle={s.categoryRowContent}
+        >
+          <Pressable
+            style={[s.chip, !selectedAccountId && s.chipActive]}
+            onPress={() => setSelectedAccountId(undefined)}
+            hitSlop={6}
+          >
+            <Text style={[s.chipText, !selectedAccountId && s.chipTextActive]}>Tất cả</Text>
+          </Pressable>
+          {accounts.map((acc) => {
+            const active = selectedAccountId === acc.id;
+            const iconName = ACCOUNT_STYLES[acc.type]?.icon ?? "wallet-outline";
+            return (
+              <Pressable
+                key={acc.id}
+                style={[s.chip, active && s.chipActive]}
+                onPress={() => setSelectedAccountId(active ? undefined : acc.id)}
+                hitSlop={6}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Ionicons
+                    name={iconName}
+                    size={13}
+                    color={active ? colors.textInverse : colors.textSecondary}
+                  />
+                  <Text style={[s.chipText, active && s.chipTextActive]} numberOfLines={1}>
+                    {acc.name}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+
+      {/* Type Chips */}
       <View style={s.chipsRow}>
         {CHIPS.map(({ key, label }) => {
           const active = typeFilter === key;
@@ -246,7 +398,7 @@ export default function TransactionsScreen() {
             <Pressable
               key={key}
               style={[s.chip, active && s.chipActive]}
-              onPress={() => setTypeFilter(key)}
+              onPress={() => { setTypeFilter(key); setSelectedCategoryId(undefined); }}
               hitSlop={6}
             >
               <Text style={[s.chipText, active && s.chipTextActive]}>{label}</Text>
@@ -254,6 +406,41 @@ export default function TransactionsScreen() {
           );
         })}
       </View>
+
+      {/* Category Chips */}
+      {filteredCategories.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={s.categoryRow}
+          contentContainerStyle={s.categoryRowContent}
+        >
+          <Pressable
+            style={[s.chip, !selectedCategoryId && s.chipActive]}
+            onPress={() => setSelectedCategoryId(undefined)}
+            hitSlop={6}
+          >
+            <Text style={[s.chipText, !selectedCategoryId && s.chipTextActive]}>Tất cả</Text>
+          </Pressable>
+          {filteredCategories.map((cat) => {
+            const active = selectedCategoryId === cat.id;
+            return (
+              <Pressable
+                key={cat.id}
+                style={[s.chip, active && s.chipActive]}
+                onPress={() => setSelectedCategoryId(active ? undefined : cat.id)}
+                hitSlop={6}
+              >
+                <Text style={[s.chipText, active && s.chipTextActive]}>
+                  {cat.icon} {cat.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+
+      </View>{/* end filterSection */}
 
       {/* ── Content ── */}
       {isLoading ? (
@@ -328,10 +515,19 @@ const s = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   monthBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  monthNavRight: { flexDirection: "row", alignItems: "center" },
   monthLabel: {
     fontSize: fontSize.md,
     fontWeight: fontWeight.semibold,
     color: colors.textPrimary,
+  },
+
+  // Filter section wrapper — background color fills the 2px gap between rows
+  filterSection: {
+    backgroundColor: colors.background,
+    gap: 2,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
 
   // Filter chips
@@ -341,8 +537,6 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     backgroundColor: colors.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
   },
   chip: {
     paddingHorizontal: spacing.md,
@@ -361,6 +555,17 @@ const s = StyleSheet.create({
     color: colors.textSecondary,
   },
   chipTextActive: { color: colors.textInverse },
+
+  // Category chips row
+  categoryRow: {
+    backgroundColor: colors.surface,
+  },
+  categoryRowContent: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
 
   // List
   listContent: { padding: spacing.md, gap: spacing.sm, paddingBottom: spacing.xxl },
@@ -405,6 +610,8 @@ const s = StyleSheet.create({
     color: colors.textPrimary,
   },
   txNote: { fontSize: fontSize.xs, color: colors.textSecondary },
+  txAccountTag: { flexDirection: "row", alignItems: "center", gap: 3, marginTop: 2 },
+  txAccountName: { fontSize: fontSize.xs, color: colors.textMuted, flex: 1 },
   txRight: { alignItems: "flex-end", gap: 2 },
   txAmount: { fontSize: fontSize.base, fontWeight: fontWeight.semibold },
   txPending: { fontSize: fontSize.xs, color: colors.warning },
@@ -440,4 +647,24 @@ const s = StyleSheet.create({
   footerText: { fontSize: fontSize.sm, color: colors.textMuted },
 
   pressed: { opacity: 0.75 },
+
+  classifyBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    minWidth: 36,
+    minHeight: 32,
+    justifyContent: "center",
+  },
+  classifyBtnDisabled: { opacity: 0.5 },
+  classifyBtnText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+    color: colors.primary,
+  },
 });

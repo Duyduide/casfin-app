@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -86,7 +86,7 @@ function AccountPickerModal({
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
-  const filtered = excludeId ? accounts.filter((a) => a.id !== excludeId) : accounts;
+  const filtered = (excludeId ? accounts.filter((a) => a.id !== excludeId) : accounts).filter((a) => a.type !== "bank");
 
   return (
     <Modal
@@ -260,7 +260,15 @@ export default function AddTransactionScreen() {
   const [note, setNote] = useState("");
   const [date, setDate] = useState(() => new Date());
   const [budgetAlert, setBudgetAlert] = useState<BudgetAlert | null>(null);
+  const [savedSuccessfully, setSavedSuccessfully] = useState(false);
   const [suggestedCatId, setSuggestedCatId] = useState<string | undefined>();
+  const navTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimeoutRef.current) clearTimeout(navTimeoutRef.current);
+    };
+  }, []);
 
   const [showAccountPicker, setShowAccountPicker] = useState(false);
   const [showToAccountPicker, setShowToAccountPicker] = useState(false);
@@ -315,16 +323,17 @@ export default function AddTransactionScreen() {
       const result = await suggestCat.mutateAsync({
         description: note,
         amount: parsedAmount,
+        type: txType === 'transfer' ? undefined : txType,
       });
       setSuggestedCatId(result.categoryId);
       setCategoryId(result.categoryId);
     } catch {
       // silent — user can still pick manually
     }
-  }, [note, parsedAmount, suggestCat]);
+  }, [note, parsedAmount, suggestCat, txType]);
 
   const handleSubmit = useCallback(async () => {
-    if (!isValid) return;
+    if (!isValid || savedSuccessfully) return;
     try {
       const result = await createTx.mutateAsync({
         type: txType,
@@ -335,17 +344,19 @@ export default function AddTransactionScreen() {
         note: note.trim() || undefined,
         date: date.toISOString(),
       });
+      setSavedSuccessfully(true);
       if (result.budgetAlert) {
         setBudgetAlert(result.budgetAlert);
+        navTimeoutRef.current = setTimeout(() => router.back(), 2500);
       } else {
-        router.back();
+        navTimeoutRef.current = setTimeout(() => router.back(), 1200);
       }
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : "Có lỗi xảy ra, vui lòng thử lại";
       Alert.alert("Lỗi", msg);
     }
-  }, [isValid, txType, accountId, toAccountId, categoryId, parsedAmount, note, date, createTx]);
+  }, [isValid, savedSuccessfully, txType, accountId, toAccountId, categoryId, parsedAmount, note, date, createTx]);
 
   const canSuggest = note.length > 0 && parsedAmount > 0 && txType !== "transfer";
 
@@ -519,15 +530,20 @@ export default function AddTransactionScreen() {
           <Pressable
             style={({ pressed }) => [
               s.submitBtn,
-              { backgroundColor: typeColor },
-              (!isValid || createTx.isPending) && s.submitBtnDisabled,
-              pressed && !createTx.isPending && s.pressed,
+              savedSuccessfully ? s.submitBtnSuccess : { backgroundColor: typeColor },
+              (!isValid || createTx.isPending) && !savedSuccessfully && s.submitBtnDisabled,
+              pressed && !createTx.isPending && !savedSuccessfully && s.pressed,
             ]}
             onPress={handleSubmit}
-            disabled={!isValid || createTx.isPending}
+            disabled={!isValid || createTx.isPending || savedSuccessfully}
           >
             {createTx.isPending ? (
               <ActivityIndicator color={colors.textInverse} />
+            ) : savedSuccessfully ? (
+              <>
+                <Ionicons name="checkmark-circle" size={20} color={colors.textInverse} />
+                <Text style={s.submitText}>Đã tạo giao dịch thành công</Text>
+              </>
             ) : (
               <>
                 <Ionicons name="checkmark-circle-outline" size={20} color={colors.textInverse} />
@@ -737,6 +753,7 @@ const s = StyleSheet.create({
     ...shadow.md,
   },
   submitBtnDisabled: { opacity: 0.5 },
+  submitBtnSuccess: { backgroundColor: colors.income },
   submitText: { fontSize: fontSize.base, fontWeight: fontWeight.semibold, color: colors.textInverse },
 
   pressed: { opacity: 0.75 },

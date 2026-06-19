@@ -30,6 +30,7 @@ export interface TransactionListResponse {
 export interface TransactionFilters {
   accountId?: string;
   type?: "income" | "expense" | "transfer";
+  categoryId?: string;
   from?: string;
   to?: string;
   page?: number;

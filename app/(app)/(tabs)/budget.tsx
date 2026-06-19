@@ -79,8 +79,9 @@ function Skeleton({ w, h, br = radius.sm }: { w?: number | string; h: number; br
 }
 
 function ProgressBar({ ratio }: { ratio: number }) {
-  const clamped = Math.min(1, Math.max(0, ratio));
-  const color = progressColor(ratio);
+  const safe = isNaN(ratio) ? 0 : ratio;
+  const clamped = Math.min(1, Math.max(0, safe));
+  const color = progressColor(safe);
   return (
     <View style={s.progressTrack}>
       <View
@@ -143,8 +144,8 @@ const BudgetCard = React.memo(function BudgetCard({
   onEdit: (b: Budget) => void;
   onDelete: (b: Budget) => void;
 }) {
-  const limit = parseFloat(budget.limitAmount);
-  const used = parseFloat(budget.usedAmount);
+  const limit = parseFloat(budget.limitAmount) || 0;
+  const used = parseFloat(budget.usedAmount) || 0;
   const ratio = limit > 0 ? used / limit : 0;
   const remaining = limit - used;
   const color = progressColor(ratio);
@@ -204,8 +205,8 @@ const DebtCard = React.memo(function DebtCard({
 }) {
   const isLend = debt.type === "lend";
   const dueStr = formatDueDate(debt.dueDate);
-  const remaining = parseFloat(debt.remainingAmount);
-  const total = parseFloat(debt.amount);
+  const remaining = parseFloat(debt.remainingAmount) || 0;
+  const total = parseFloat(debt.amount) || 0;
   const isPaid = remaining <= 0;
 
   return (
@@ -583,7 +584,7 @@ function DebtDetailModal({
   if (!debt) return null;
 
   const isLend = debt.type === "lend";
-  const remaining = parseFloat(debt.remainingAmount);
+  const remaining = parseFloat(debt.remainingAmount) || 0;
   const isPaid = remaining <= 0;
 
   async function handlePayment() {
@@ -730,10 +731,11 @@ function BudgetTab() {
   const { data: expenseCategories = [] } = useCategories("expense");
 
   const summary = useMemo(() => {
-    const totalLimit = budgets.reduce((s, b) => s + parseFloat(b.limitAmount), 0);
-    const totalUsed = budgets.reduce((s, b) => s + parseFloat(b.usedAmount), 0);
+    const totalLimit = budgets.reduce((s, b) => s + (parseFloat(b.limitAmount) || 0), 0);
+    const totalUsed = budgets.reduce((s, b) => s + (parseFloat(b.usedAmount) || 0), 0);
     const overCount = budgets.filter((b) => parseFloat(b.usedAmount) >= parseFloat(b.limitAmount)).length;
-    return { totalLimit, totalUsed, overCount };
+    const totalRemaining = totalLimit - totalUsed;
+    return { totalLimit, totalUsed, overCount, totalRemaining };
   }, [budgets]);
 
   return (
@@ -761,17 +763,17 @@ function BudgetTab() {
               <Text style={s.summaryLabel}>Hạn mức</Text>
               <Text style={s.summaryValue}>{formatShortVND(summary.totalLimit)}</Text>
             </View>
-            {summary.overCount > 0 && (
-              <>
-                <View style={s.summaryDivider} />
-                <View style={s.summaryItem}>
-                  <Text style={s.summaryLabel}>Vượt hạn</Text>
-                  <Text style={[s.summaryValue, { color: colors.expense }]}>
-                    {summary.overCount} hũ
-                  </Text>
-                </View>
-              </>
-            )}
+            <View style={s.summaryDivider} />
+            <View style={s.summaryItem}>
+              <Text style={s.summaryLabel}>Còn lại</Text>
+              <Text style={[s.summaryValue, {
+                color: summary.totalRemaining < 0 ? colors.expense : colors.income,
+              }]}>
+                {summary.totalRemaining < 0
+                  ? `-${formatShortVND(Math.abs(summary.totalRemaining))}`
+                  : formatShortVND(summary.totalRemaining)}
+              </Text>
+            </View>
           </View>
         )}
 
@@ -854,10 +856,10 @@ function DebtTab() {
   const summary = useMemo(() => {
     const totalLent = debts
       .filter((d) => d.type === "lend")
-      .reduce((s, d) => s + parseFloat(d.remainingAmount), 0);
+      .reduce((s, d) => s + (parseFloat(d.remainingAmount) || 0), 0);
     const totalBorrowed = debts
       .filter((d) => d.type === "borrow")
-      .reduce((s, d) => s + parseFloat(d.remainingAmount), 0);
+      .reduce((s, d) => s + (parseFloat(d.remainingAmount) || 0), 0);
     return { totalLent, totalBorrowed };
   }, [debts]);
 

@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
+adb reverse tcp:3000 tcp:3000
 npm start              # Start Expo dev server (scan QR with Expo Go)
 npm run android        # Start on Android emulator
 npm run ios            # Start on iOS simulator
