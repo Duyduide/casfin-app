@@ -17,8 +17,11 @@ export interface AuthUser {
 
 interface AuthState {
   user: AuthUser | null;
+  // sessionId trả về từ /auth/handoff — gửi kèm mọi request qua header X-Session-Id.
+  // Đây là nguồn auth thật sự, thay cho việc dựa vào cookie jar của React Native.
+  sessionId: string | null;
   _hasHydrated: boolean;
-  setUser: (user: AuthUser) => void;
+  setAuth: (user: AuthUser, sessionId: string) => void;
   logout: () => void;
   setHasHydrated: (value: boolean) => void;
 }
@@ -27,16 +30,17 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
+      sessionId: null,
       _hasHydrated: false,
-      setUser: (user) => set({ user }),
-      logout: () => set({ user: null }),
+      setAuth: (user, sessionId) => set({ user, sessionId }),
+      logout: () => set({ user: null, sessionId: null }),
       setHasHydrated: (value) => set({ _hasHydrated: value }),
     }),
     {
       name: "auth-storage",
       storage: createJSONStorage(() => AsyncStorage),
-      // Chỉ persist user, không persist _hasHydrated
-      partialize: (state) => ({ user: state.user }),
+      // Persist user + sessionId; không persist _hasHydrated
+      partialize: (state) => ({ user: state.user, sessionId: state.sessionId }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
       },

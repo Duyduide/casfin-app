@@ -14,7 +14,7 @@ WebBrowser.maybeCompleteAuthSession();
 
 export default function AuthCallbackScreen() {
   const params = useLocalSearchParams();
-  const setUser = useAuthStore((s) => s.setUser);
+  const setAuth = useAuthStore((s) => s.setAuth);
   const user = useAuthStore((s) => s.user);
   const handled = useRef(false);
 
@@ -25,7 +25,7 @@ export default function AuthCallbackScreen() {
     console.log("[AuthCallback] Params received:", JSON.stringify(params));
   }, []);
 
-  // Khi user được set (bởi setUser bên dưới), navigate về home.
+  // Khi user được set (bởi setAuth bên dưới), navigate về home.
   useEffect(() => {
     if (user) {
       console.log("[AuthCallback] User is set, navigating to home:", JSON.stringify(user));
@@ -51,30 +51,18 @@ export default function AuthCallbackScreen() {
       return;
     }
 
-    // Đổi handoff token lấy session cookie qua OkHttp — backend sẽ set Set-Cookie
+    // Đổi handoff token lấy { user, sessionId }. Lưu sessionId vào store →
+    // interceptor sẽ gắn header X-Session-Id vào mọi request sau đó.
     console.log("[AuthCallback] Exchanging handoff token ...");
     apiClient
-      .post<AuthUser>(`/auth/handoff?token=${encodeURIComponent(handoffToken)}`)
-      .then(async ({ data, status }) => {
+      .post<{ user: AuthUser; sessionId: string }>(
+        `/auth/handoff?token=${encodeURIComponent(handoffToken)}`
+      )
+      .then(({ data, status }) => {
         console.log("[AuthCallback] /auth/handoff SUCCESS status:", status);
-        console.log("[AuthCallback] /auth/handoff user data:", JSON.stringify(data));
-
-        // Verify cookie đã được persist vào cookie jar trước khi navigate.
-        // Trên Android, Set-Cookie từ response đôi khi chưa sẵn sàng ngay lập tức.
-        // Thử lại tối đa 3 lần với 300ms gap; nếu vẫn fail thì navigate bình thường
-        // (interceptor sẽ bắt 401 từ screen sau).
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          try {
-            await new Promise<void>((res) => setTimeout(res, 300 * attempt));
-            await apiClient.get("/auth/heartbeat", { skipAuthRedirect: true });
-            console.log(`[AuthCallback] Cookie verified on attempt ${attempt}`);
-            break;
-          } catch {
-            console.warn(`[AuthCallback] Cookie verify attempt ${attempt} failed`);
-          }
-        }
-
-        setUser(data);
+        console.log("[AuthCallback] /auth/handoff user data:", JSON.stringify(data.user));
+        // setAuth set cả user + sessionId; effect [user] phía trên sẽ navigate về home.
+        setAuth(data.user, data.sessionId);
       })
       .catch((err) => {
         const status = err?.response?.status;

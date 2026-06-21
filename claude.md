@@ -55,9 +55,9 @@ Route protection is done in `app/(app)/_layout.tsx` via `<Redirect>` — it read
 ```
 src/
   api/
-    client.ts            # Axios instance; attaches Bearer token via request interceptor; auto-logout on 401
+    client.ts            # Axios instance; attaches sessionId via X-Session-Id request interceptor; auto-logout on 401
   stores/
-    auth.store.ts        # useAuthStore: { token, user, setAuth, logout } persisted to AsyncStorage
+    auth.store.ts        # useAuthStore: { user, sessionId, setAuth, logout } persisted to AsyncStorage
     index.ts
   schemas/
     auth.schema.ts       # loginSchema, registerSchema (zod)

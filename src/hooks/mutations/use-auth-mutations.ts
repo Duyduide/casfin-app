@@ -15,11 +15,13 @@ export class SsoError extends Error {
   }
 }
 
+type HandoffResult = { user: AuthUser; sessionId: string };
+
 export function useLogin() {
-  const setUser = useAuthStore((state) => state.setUser);
+  const setAuth = useAuthStore((state) => state.setAuth);
 
   return useMutation({
-    mutationFn: async (): Promise<AuthUser | null> => {
+    mutationFn: async (): Promise<HandoffResult | null> => {
       const redirectUri = Linking.createURL("auth/callback");
 
       const loginUrl = new URL(`${API_URL}/api/auth/login`);
@@ -65,17 +67,17 @@ export function useLogin() {
       if (!handoffToken) throw new SsoError("missing_handoff_token");
 
       console.log("[useLogin] iOS path — exchanging handoff token");
-      const { data } = await apiClient.post<AuthUser>(
+      const { data } = await apiClient.post<HandoffResult>(
         `/auth/handoff?token=${encodeURIComponent(handoffToken)}`
       );
-      console.log("[useLogin] iOS /auth/handoff result:", JSON.stringify(data));
+      console.log("[useLogin] iOS /auth/handoff result:", JSON.stringify(data.user));
       return data;
     },
-    onSuccess: (user) => {
+    onSuccess: (result) => {
       // null = Android path, callback screen tự xử lý
-      if (!user) return;
-      // iOS: chỉ cần setUser — (auth)/_layout.tsx guard tự redirect về home
-      setUser(user);
+      if (!result) return;
+      // iOS: set user + sessionId — (auth)/_layout.tsx guard tự redirect về home
+      setAuth(result.user, result.sessionId);
     },
   });
 }
